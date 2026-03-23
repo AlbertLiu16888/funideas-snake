@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-temperature=1.0, user-scalable=no" />
+  <title>亮亮的貪食蛇挑戰</title>
+  <style>
+    body {
+      background-color: #2c3e50;
+      color: #fff;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+      overflow: hidden;
+      touch-action: none;
+    }
+    #game-header {
+      display: none;
+      justify-content: space-between;
+      width: 90%;
+      max-width: 400px;
+      margin-bottom: 10px;
+      font-size: 20px;
+      font-weight: bold;
+    }
+    canvas {
+      background-color: #34495e;
+      border: 4px solid #ecf0f1;
+      box-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
+      max-width: 95vw;
+      max-height: 95vw;
+      display: none;
+    }
+    #menu,
+    #overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(44, 62, 80, 0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      text-align: center;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    #overlay { display: none; }
+    button {
+      background-color: #e74c3c;
+      color: #fff;
+      border: none;
+      padding: 15px 30px;
+      margin: 10px;
+      font-size: 18px;
+      cursor: pointer;
+      border-radius: 8px;
+      transition: 0.3s;
+      width: 80%;
+      max-width: 300px;
+    }
+    button:hover { filter: brightness(1.05); }
+    .btn-easy { background-color: #2ecc71; }
+    .btn-normal { background-color: #f1c40f; color: #2c3e50; }
+    .btn-hard { background-color: #e74c3c; }
+    .fade-text {
+      font-size: 32px;
+      font-weight: bold;
+      color: #f1c40f;
+      opacity: 0;
+      transition: opacity 1.5s ease-in-out;
+      position: absolute;
+      text-shadow: 2px 2px 4px #000;
+      width: 90%;
+      left: 5%;
+    }
+    .fade-text.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div id="game-header">
+    <span>分數：<span id="score">0</span> / 100</span>
+    <span>時間：<span id="timer">180</span>s</span>
+  </div>
+  <canvas id="gameCanvas" width="400" height="400"></canvas>
+  <div id="menu">
+    <h1>貪食蛇挑戰</h1>
+    <p>目標：3 分鐘內拿到 100 分！</p>
+    <p style="font-size: 14px; color: #bdc3c7;">鍵盤方向鍵或螢幕滑動皆可操作</p>
+    <button class="btn-easy" onclick="startGame(150)">簡單（慢速）</button>
+    <button class="btn-normal" onclick="startGame(100)">普通（中速）</button>
+    <button class="btn-hard" onclick="startGame(60)">困難（快速）</button>
+  </div>
+  <div id="overlay">
+    <div id="message" class="fade-text"></div>
+    <button id="restart-btn" style="display: none; margin-top: 140px;" onclick="resetGame()">重新開始</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const box = 20;
+    const scoreEl = document.getElementById('score');
+    const timerEl = document.getElementById('timer');
+    const menu = document.getElementById('menu');
+    const header = document.getElementById('game-header');
+    const overlay = document.getElementById('overlay');
+    const messageEl = document.getElementById('message');
+    const restartBtn = document.getElementById('restart-btn');
+
+    let snake = [];
+    let d = null;
+    let food = null;
+    let specialFood = null;
+    let score = 0;
+    let timeLeft = 180;
+    let speed = 100;
+    let isGameOver = false;
+    let gameInterval = null;
+    let timerInterval = null;
+    let specialFoodInterval = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    document.addEventListener('keydown', direction);
+    function direction(event) {
+      const key = event.keyCode;
+      if (key == 37 && d != 'RIGHT') d = 'LEFT';
+      else if (key == 38 && d != 'DOWN') d = 'UP';
+      else if (key == 39 && d != 'LEFT') d = 'RIGHT';
+      else if (key == 40 && d != 'UP') d = 'DOWN';
+    }
+
+    canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('touchstart', (e) => {
+      touchStartX = e.changedTouches[0].screenX;
+      touchStartY = e.changedTouches[0].screenY;
+    }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      if (isGameOver || menu.style.display !== 'none') return;
+      const touchEndX = e.changedTouches[0].screenX;
+      const touchEndY = e.changedTouches[0].screenY;
+      handleSwipe(touchStartX, touchStartY, touchEndX, touchEndY);
+    }, { passive: true });
+
+    function handleSwipe(startX, startY, endX, endY) {
+      const dx = endX - startX;
+      const dy = endY - startY;
+      if (Math.abs(dx) < 30 && Math.abs(dy) < 30) return;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        if (dx > 0 && d != 'LEFT') d = 'RIGHT';
+        else if (dx < 0 && d != 'RIGHT') d = 'LEFT';
+      } else {
+        if (dy > 0 && d != 'UP') d = 'DOWN';
+        else if (dy < 0 && d != 'DOWN') d = 'UP';
+      }
+    }
+
+    function spawnFood() {
+      return {
+        x: Math.floor(Math.random() * 19 + 1) * box,
+        y: Math.floor(Math.random() * 19 + 1) * box,
+      };
+    }
+
+    function spawnSpecialFood() {
+      if (isGameOver) return;
+      specialFood = spawnFood();
+      setTimeout(() => { specialFood = null; }, 5000);
+    }
+
+    function startGame(selectedSpeed) {
+      speed = selectedSpeed;
+      resetState();
+      menu.style.display = 'none';
+      canvas.style.display = 'block';
+      header.style.display = 'flex';
+      snake[0] = { x: 9 * box, y: 10 * box };
+      food = spawnFood();
+      gameInterval = setInterval(draw, speed);
+      timerInterval = setInterval(updateTimer, 1000);
+      specialFoodInterval = setInterval(spawnSpecialFood, 10000);
+    }
+
+    function resetState() {
+      snake = [];
+      d = 'RIGHT';
+      score = 0;
+      timeLeft = 180;
+      isGameOver = false;
+      scoreEl.textContent = '0';
+      timerEl.textContent = '180';
+      overlay.style.display = 'none';
+      messageEl.classList.remove('show');
+      restartBtn.style.display = 'none';
+      clearInterval(gameInterval);
+      clearInterval(timerInterval);
+      clearInterval(specialFoodInterval);
+    }
+
+    function updateTimer() {
+      timeLeft--;
+      timerEl.textContent = timeLeft;
+      if (timeLeft <= 0) {
+        endGame(false, '時間到！挑戰失敗，重來一次吧。');
+      }
+    }
+
+    async function triggerWinEffect() {
+      overlay.style.display = 'flex';
+      overlay.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
+      const messages = ['亮亮真厲害！', '現在慶祝還太早！', '趕快前往下一站吧！'];
+      for (const text of messages) {
+        messageEl.innerText = text;
+        messageEl.classList.add('show');
+        await new Promise((r) => setTimeout(r, 2000));
+        messageEl.classList.remove('show');
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      restartBtn.style.display = 'block';
+    }
+
+    function endGame(isWin, text = '') {
+      clearInterval(gameInterval);
+      clearInterval(timerInterval);
+      clearInterval(specialFoodInterval);
+      isGameOver = true;
+      if (isWin) {
+        triggerWinEffect();
+      } else {
+        alert('失敗重來一次！\n' + text);
+        location.reload();
+      }
+    }
+
+    function draw() {
+      if (isGameOver) return;
+      ctx.fillStyle = '#34495e';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < snake.length; i++) {
+        ctx.fillStyle = i === 0 ? '#2ecc71' : '#27ae60';
+        ctx.fillRect(snake[i].x, snake[i].y, box, box);
+        ctx.strokeStyle = '#2c3e50';
+        ctx.strokeRect(snake[i].x, snake[i].y, box, box);
+      }
+      ctx.fillStyle = '#e74c3c';
+      ctx.fillRect(food.x, food.y, box, box);
+      if (specialFood) {
+        ctx.fillStyle = '#f1c40f';
+        ctx.beginPath();
+        ctx.arc(specialFood.x + box / 2, specialFood.y + box / 2, box / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      let snakeX = snake[0].x;
+      let snakeY = snake[0].y;
+      if (d === 'LEFT') snakeX -= box;
+      if (d === 'UP') snakeY -= box;
+      if (d === 'RIGHT') snakeX += box;
+      if (d === 'DOWN') snakeY += box;
+      if (snakeX < 0 || snakeX >= canvas.width || snakeY < 0 || snakeY >= canvas.height) {
+        endGame(false, '你撞到牆壁了！');
+        return;
+      }
+      if (snakeX === food.x && snakeY === food.y) {
+        score += 1;
+        food = spawnFood();
+      } else if (specialFood && snakeX === specialFood.x && snakeY === specialFood.y) {
+        score += 3;
+        specialFood = null;
+      } else {
+        snake.pop();
+      }
+      const newHead = { x: snakeX, y: snakeY };
+      if (collision(newHead, snake)) {
+        endGame(false, '你咬到自己了！');
+        return;
+      }
+      snake.unshift(newHead);
+      scoreEl.textContent = score;
+      if (score >= 100) {
+        endGame(true);
+      }
+    }
+
+    function collision(head, array) {
+      return array.some((segment, index) => index !== 0 && segment.x === head.x && segment.y === head.y);
+    }
+
+    function resetGame() {
+      location.reload();
+    }
+  </script>
+</body>
+</html>
